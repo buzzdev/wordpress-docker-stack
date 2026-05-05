@@ -1,0 +1,6 @@
+wp_data/
+backup/
+logs/
+node_modules/
+.DS_Store
+.env

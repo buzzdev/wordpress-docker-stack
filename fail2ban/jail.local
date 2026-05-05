@@ -1,0 +1,105 @@
+# Fail2ban jail configuration for Caddy + WordPress
+# Copy to: /etc/fail2ban/jail.d/caddy-wordpress.local
+
+[DEFAULT]
+# Ban for 1 hour by default
+bantime = 3600
+# Check logs for the last 10 minutes
+findtime = 600
+# Retry limit
+maxretry = 5
+
+# Use iptables for blocking
+banaction = iptables-multiport
+# Or use nftables if preferred:
+# banaction = nftables-multiport
+
+# Email notifications (optional - configure if needed)
+# destemail = admin@example.com
+# sender = fail2ban@example.com
+# action = %(action_mwl)s
+
+
+# ============================================
+# WordPress Login Protection
+# ============================================
+[caddy-wp-login]
+enabled = true
+port = http,https
+filter = caddy-wp-login
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 5
+findtime = 600
+bantime = 3600
+# Ignore local/trusted IPs (adjust as needed)
+# ignoreip = 127.0.0.1/8 ::1 192.168.0.0/16 10.0.0.0/8
+
+
+# ============================================
+# XML-RPC Attack Protection
+# ============================================
+[caddy-wp-xmlrpc]
+enabled = true
+port = http,https
+filter = caddy-wp-xmlrpc
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 3
+findtime = 300
+bantime = 86400
+# ignoreip = 127.0.0.1/8 ::1
+
+
+# ============================================
+# WordPress Authentication (wp-login.php POST)
+# ============================================
+[caddy-wp-auth]
+enabled = true
+port = http,https
+filter = caddy-wp-auth
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 5
+findtime = 600
+bantime = 3600
+# ignoreip = 127.0.0.1/8 ::1
+
+
+# ============================================
+# 404 Scanner/Brute Force Protection
+# ============================================
+[caddy-404]
+enabled = true
+port = http,https
+filter = caddy-404
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 20
+findtime = 60
+bantime = 21600
+# ignoreip = 127.0.0.1/8 ::1
+
+
+# ============================================
+# Bad Bots Protection
+# ============================================
+[caddy-badbots]
+enabled = true
+port = http,https
+filter = caddy-badbots
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 10
+findtime = 300
+bantime = 86400
+# ignoreip = 127.0.0.1/8 ::1
+
+
+# ============================================
+# HTTP Basic Auth Failures
+# ============================================
+[caddy-http-auth]
+enabled = false
+port = http,https
+filter = caddy-http-auth
+logpath = /appl/wordpress/logs/caddy/access.log
+maxretry = 3
+findtime = 300
+bantime = 3600
+# ignoreip = 127.0.0.1/8 ::1

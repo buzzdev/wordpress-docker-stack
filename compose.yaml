@@ -1,0 +1,151 @@
+services:
+  db:
+    image: mariadb:11
+    container_name: t_hama_db
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Bratislava
+      MARIADB_DATABASE: ${DB_NAME}
+      MARIADB_USER: ${DB_USER}
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:3306:3306"
+    command: >
+      --transaction-isolation=READ-COMMITTED --binlog-format=ROW --max_allowed_packet=64M
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: [ "CMD", "healthcheck.sh", "--connect", "--innodb_initialized" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  wordpress:
+    image: wordpress:php8.2-fpm
+    container_name: t_hama_wp
+    restart: unless-stopped
+    user: "1000:1000"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Bratislava
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: ${DB_USER}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_DB_NAME: ${DB_NAME}
+
+      # Optional initial WP admin (only used on first install)
+      WORDPRESS_TABLE_PREFIX: ${WP_TABLE_PREFIX}
+
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_HOME', '${SITE_URL}');
+        define('WP_SITEURL', '${SITE_URL}');
+        define('WP_ENVIRONMENT_TYPE', 'staging');
+        define('DISALLOW_FILE_EDIT', false);
+        define('WP_AUTO_UPDATE_CORE', true);
+
+        if (!defined('WP_DEBUG')) {
+          define('WP_DEBUG', false);
+        }
+
+        if (isset($$_SERVER['HTTP_X_FORWARDED_PROTO']) && $$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
+          $$_SERVER['HTTPS'] = 'on';
+        }
+
+        if (isset($$_SERVER['HTTP_X_FORWARDED_FOR'])) {
+          $$_SERVER['REMOTE_ADDR'] = explode(',', $$_SERVER['HTTP_X_FORWARDED_FOR'])[0];
+        }
+
+    volumes:
+      - ./wp_data:/var/www/html
+      - ./php-conf/uploads.ini:/usr/local/etc/php/conf.d/uploads.ini:ro
+
+  caddy:
+    image: caddy:2
+    container_name: t_hama_caddy
+    restart: unless-stopped
+    depends_on:
+      - wordpress
+    environment:
+      TZ: Europe/Bratislava
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./wp_data:/var/www/html:ro
+      - ./logs/caddy:/var/log/caddy
+
+  caddy_logrotate:
+    image: alpine:3.20
+    container_name: t_hama_caddy_logrotate
+    restart: unless-stopped
+    depends_on:
+      - caddy
+    environment:
+      TZ: Europe/Bratislava
+    volumes:
+      - ./logs/caddy:/var/log/caddy
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        apk add --no-cache logrotate
+
+        chmod 755 /var/log/caddy || true
+
+        cat > /etc/logrotate.d/caddy <<'EOF'
+        /var/log/caddy/access.log {
+          su root root
+          daily
+          maxage 7
+          rotate 365
+          missingok
+          notifempty
+          copytruncate
+          dateext
+          dateformat -%Y%m%d
+        }
+        EOF
+
+        while true; do
+          logrotate -v /etc/logrotate.d/caddy || true
+          sleep 86400
+        done
+
+  # PRIVATE: bind to localhost only (use SSH tunnel)
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: t_hama_mailpit
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Bratislava
+    ports:
+      - "127.0.0.1:${MAILPIT_HTTP_PORT}:8025"
+      - "127.0.0.1:${MAILPIT_SMTP_PORT}:1025"
+
+  # phpMyAdmin — bind to localhost by default for safety (change if needed)
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: t_hama_phpmyadmin
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Bratislava
+      PMA_HOST: db
+      PMA_PORT: 3306
+      #PMA_USER: ${DB_USER}
+      #PMA_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  db_data:
+  caddy_data:
+  caddy_config:
